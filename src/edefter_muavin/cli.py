@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     console.print("\n[dim]DataFrame oluşturuluyor ve sıralanıyor…[/dim]")
     df = pd.DataFrame(all_records)
     df["Tarih"] = pd.to_datetime(df["Tarih"], errors="coerce")
-    df.sort_values(by=["Tarih", "Fiş No"], inplace=True, ignore_index=True)
+    df = df.sort_values(by=["Tarih", "Fiş No"], ignore_index=True)
 
     if args.output is not None:
         output_file = args.output.resolve()

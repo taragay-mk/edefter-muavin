@@ -80,9 +80,7 @@ def parse_file(file_path: Path | str, source_zip: str) -> tuple[list[dict[str, A
                     amount = float(amount_str)
                 except (ValueError, TypeError):
                     if amount_str:
-                        warnings_found.append(
-                            f"Geçersiz tutar '{amount_str}' — fiş {entry_number}"
-                        )
+                        warnings_found.append(f"Geçersiz tutar '{amount_str}' — fiş {entry_number}")
                     amount = 0.0
 
                 dc_code = find_text(child, "debitCreditCode")
