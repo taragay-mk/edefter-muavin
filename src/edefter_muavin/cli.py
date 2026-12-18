@@ -5,14 +5,13 @@ from __future__ import annotations
 import argparse
 import shutil
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 from rich.console import Console
 from rich.panel import Panel
-from tqdm import tqdm
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 
 from edefter_muavin import __version__
 from edefter_muavin.excel import write_muavin_excel
@@ -53,6 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def _process_zip(
     zip_path: Path,
     console: Console,
+    progress: Progress,
     all_records: list[dict[str, Any]],
     all_warnings: list[str],
     source_stats: dict[str, dict[str, Any]],
@@ -71,15 +71,9 @@ def _process_zip(
     zip_warnings: list[str] = []
     skipped = 0
 
+    xml_task = progress.add_task(f"  [cyan]{zip_name}[/cyan]", total=len(extracted))
     try:
-        for bare, file_path in tqdm(
-            extracted,
-            desc=f"  {zip_name}",
-            unit="xml",
-            leave=False,
-            ncols=80,
-            colour="cyan",
-        ):
+        for bare, file_path in extracted:
             try:
                 records, warns = parse_file(file_path, zip_name)
                 all_records.extend(records)
@@ -90,7 +84,9 @@ def _process_zip(
             except Exception as exc:
                 skipped += 1
                 all_warnings.append(f"[{zip_name} / {bare}] PARSE HATASI: {exc}")
+            progress.advance(xml_task)
     finally:
+        progress.remove_task(xml_task)
         if tmp_dir is not None:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -168,33 +164,59 @@ def main(argv: list[str] | None = None) -> int:
     source_stats: dict[str, dict[str, Any]] = {}
     source_names: list[str] = []
 
-    if zip_files:
-        with tqdm(zip_files, desc="ZIP'ler", unit="zip", ncols=80, colour="green") as zip_bar:
-            for zip_path in zip_bar:
-                zip_bar.set_postfix_str(zip_path.name)
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+    ) as progress:
+        if zip_files:
+            zip_task = progress.add_task("[green]ZIP'ler[/green]", total=len(zip_files))
+            for zip_path in zip_files:
+                progress.update(zip_task, description=f"[green]ZIP'ler[/green] ({zip_path.name})")
                 source_names.append(zip_path.name)
-                _process_zip(zip_path, console, all_records, all_warnings, source_stats)
+                _process_zip(zip_path, console, progress, all_records, all_warnings, source_stats)
+                progress.advance(zip_task)
 
-    if xml_files:
-        for xml_path in tqdm(xml_files, desc="XML'ler", unit="xml", ncols=80, colour="cyan"):
-            source_names.append(xml_path.name)
-            _process_plain_xml(xml_path, all_records, all_warnings, source_stats)
+        if xml_files:
+            xml_task = progress.add_task("[cyan]XML'ler[/cyan]", total=len(xml_files))
+            for xml_path in xml_files:
+                source_names.append(xml_path.name)
+                _process_plain_xml(xml_path, all_records, all_warnings, source_stats)
+                progress.advance(xml_task)
 
     if not all_records:
         console.print("[red]Hiç kayıt bulunamadı.[/red]")
         return 1
 
-    console.print("\n[dim]DataFrame oluşturuluyor ve sıralanıyor…[/dim]")
-    df = pd.DataFrame(all_records)
-    df["Tarih"] = pd.to_datetime(df["Tarih"], errors="coerce")
-    df = df.sort_values(by=["Tarih", "Fiş No"], ignore_index=True)
+    console.print("\n[dim]Kayıtlar sıralanıyor…[/dim]")
+    for rec in all_records:
+        raw_date = rec["Tarih"]
+        if isinstance(raw_date, datetime):
+            rec["Tarih"] = raw_date.date()
+        elif isinstance(raw_date, str):
+            text = raw_date.strip()
+            try:
+                rec["Tarih"] = date.fromisoformat(text[:10]) if text else None
+            except ValueError:
+                rec["Tarih"] = None
+
+    all_records.sort(
+        key=lambda r: (
+            r["Tarih"] is None,
+            r["Tarih"] or date.min,
+            str(r.get("Fiş No", "")),
+        )
+    )
 
     if args.output is not None:
         output_file = args.output.resolve()
     else:
-        min_date = df["Tarih"].min()
-        max_date = df["Tarih"].max()
-        if pd.notna(min_date) and pd.notna(max_date):
+        valid_dates = [r["Tarih"] for r in all_records if isinstance(r["Tarih"], date)]
+        if valid_dates:
+            min_date = min(valid_dates)
+            max_date = max(valid_dates)
             range_str = f"{min_date.strftime('%Y%m')}-{max_date.strftime('%Y%m')}"
         else:
             range_str = datetime.now().strftime("%Y%m%d")
@@ -202,10 +224,12 @@ def main(argv: list[str] | None = None) -> int:
 
     output_file.parent.mkdir(parents=True, exist_ok=True)
     console.print("[dim]Excel yazılıyor ve biçimlendiriliyor…[/dim]")
-    write_muavin_excel(df, output_file)
+    write_muavin_excel(all_records, output_file)
 
     elapsed = time.time() - start
-    print_report(console, source_names, source_stats, df, output_file, elapsed, all_warnings)
+    print_report(
+        console, source_names, source_stats, all_records, output_file, elapsed, all_warnings
+    )
     return 0
 
 

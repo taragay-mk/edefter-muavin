@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -17,13 +17,13 @@ def print_report(
     console: Console,
     source_names: list[str],
     source_stats: dict[str, dict[str, Any]],
-    df: pd.DataFrame,
+    records: Sequence[dict[str, Any]],
     output_file: Path,
     elapsed: float,
     all_warnings: list[str],
 ) -> None:
-    total_borc = float(df["Borç"].sum())
-    total_alacak = float(df["Alacak"].sum())
+    total_borc = sum(float(r.get("Borç", 0.0) or 0.0) for r in records)
+    total_alacak = sum(float(r.get("Alacak", 0.0) or 0.0) for r in records)
     diff = abs(total_borc - total_alacak)
     balanced = diff <= 0.01
 
@@ -71,7 +71,7 @@ def print_report(
 
     summary = Text.assemble(
         ("Toplam satır   : ", "bold"),
-        (f"{len(df):,}\n", ""),
+        (f"{len(records):,}\n", ""),
         ("Toplam Borç    : ", "bold"),
         (f"{total_borc:>18,.2f} TL\n", ""),
         ("Toplam Alacak  : ", "bold"),

@@ -102,3 +102,21 @@ def test_cli_end_to_end_zip_and_plain_xml(tmp_path: Path) -> None:
     wb = load_workbook(out_xlsx)
     ws = wb["Muavin"]
     assert ws.max_row == 5  # 1 başlık + 4 veri satırı
+    headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+    assert headers == [
+        "Tarih",
+        "Fiş No",
+        "Kebir Kodu",
+        "Hesap Kodu",
+        "Hesap Adı",
+        "Açıklama",
+        "Borç",
+        "Alacak",
+        "Kaynak ZIP",
+        "Kaynak Dosya",
+    ]
+    assert ws.cell(row=1, column=1).fill.fgColor.rgb.endswith("1F4E79")
+    assert ws.cell(row=2, column=1).number_format == "DD.MM.YYYY"
+    assert ws.cell(row=2, column=7).number_format == '#,##0.00;(#,##0.00);"-"'
+    assert ws.freeze_panes == "A2"
+    assert ws.auto_filter.ref == "A1:J5"
